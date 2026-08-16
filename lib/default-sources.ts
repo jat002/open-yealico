@@ -8,6 +8,19 @@ import type { Source } from "./types";
 
 export const DEFAULT_SOURCES: Source[] = [
   {
+    id: "e-hentai",
+    name: "E-Hentai（内置处理器）",
+    domain: "e-hentai.org",
+    displayMode: "grid",
+    handler: "ehentai",
+    indexUrl: "https://e-hentai.org/?page={page:1}",
+    searchUrl: "https://e-hentai.org/?f_search={keyword:}&page={page:1}",
+    listRule: { item: "table.itg tr" },
+    headers: { Referer: "https://e-hentai.org/" },
+    note: "内置处理器：详情分页收集图片页 + 并发抓取原图。\n支持关键字搜索（f_search）。",
+    builtin: true,
+  },
+  {
     id: "hitomi",
     name: "Hitomi.la（内置处理器·全语言）",
     domain: "hitomi.la",

@@ -11,6 +11,7 @@ import { fillUrl } from "./parse";
 import { fetchText } from "./fetcher";
 import { evalSelector } from "./selector";
 import { fetchHitomiList, searchHitomi, fetchHitomiDetail, fetchHitomiGallery } from "./hitomi";
+import { fetchEhentaiList, fetchEhentaiDetail, fetchEhentaiGallery } from "./ehentai";
 
 /**
  * 主引擎：list / search / detail / gallery 四步抓取
@@ -127,6 +128,9 @@ export async function fetchList(
   if (source.handler === "hitomi") {
     return keyword ? searchHitomi(source, keyword, page) : fetchHitomiList(source, page);
   }
+  if (source.handler === "ehentai") {
+    return fetchEhentaiList(source, page, keyword);
+  }
   const template = keyword ? source.searchUrl : source.indexUrl;
   if (!template) return [];
   const step = keyword ? "Search" : "Index";
@@ -155,6 +159,9 @@ export async function fetchList(
 export async function fetchDetail(source: Source, idCode: string): Promise<ComicDetail> {
   if (source.handler === "hitomi") {
     return fetchHitomiDetail(source, idCode);
+  }
+  if (source.handler === "ehentai") {
+    return fetchEhentaiDetail(source, idCode);
   }
   const detailRule = source.detailRule;
   const url = fillUrl(source.detailUrl ?? "", { idCode }, source);
@@ -265,6 +272,8 @@ function extractChaptersHtml($: cheerio.CheerioAPI, source: Source): Chapter[] {
       url,
       datetime: evalSelector(item, cr.datetime, { $ }) || undefined,
     });
+    // 单章节模式：只取第一个匹配（整本漫画一个章节，靠 next 链翻页）
+    if (source.detailRule?.singleChapter) break;
   }
   return out;
 }
@@ -302,6 +311,9 @@ function extractChaptersJson(json: unknown, source: Source): Chapter[] {
 export async function fetchGallery(source: Source, cidCode: string): Promise<GalleryData> {
   if (source.handler === "hitomi") {
     return fetchHitomiGallery(source, cidCode);
+  }
+  if (source.handler === "ehentai") {
+    return fetchEhentaiGallery(source, cidCode);
   }
   const rule = source.galleryRule;
   if (!rule) return { images: [] };
@@ -363,8 +375,52 @@ export async function fetchGallery(source: Source, cidCode: string): Promise<Gal
   }
 
   const $ = cheerio.load(html);
-  const items = $(rule.item).toArray();
   const images: string[] = [];
+
+  // nextSelector：沿分页链接逐页抓取（如 e-hentai 的 a#next）
+  if (rule.nextSelector) {
+    let currentUrl = fillUrl(template, { cidCode }, source); // 第一页
+    let pageCount = 0;
+    const MAX_PAGES = 200; // 安全上限
+    const visited = new Set<string>(); // 防循环（部分站点末页 next 指向自己）
+    while (currentUrl && pageCount < MAX_PAGES) {
+      if (visited.has(currentUrl)) break; // 已抓过 → 末尾
+      visited.add(currentUrl);
+      const pageHtml = await fetchText(currentUrl, source, {
+        method: isPostReq ? "POST" : "GET",
+        body: isPostReq ? cidCode : undefined,
+        charset: charsetFlag(source, "Gallery"),
+      });
+      const $page = cheerio.load(pageHtml);
+      const imgs = $page(rule.item).toArray();
+      if (imgs.length === 0) break;
+      for (const el of imgs) {
+        const item = $page(el);
+        const img = evalSelector(item, rule.image, { $: $page });
+        if (!img) continue;
+        const base = source.domain ? `https://${source.domain}/` : undefined;
+        try {
+          images.push(base ? new URL(img, base).toString() : img);
+        } catch {
+          images.push(img);
+        }
+      }
+      pageCount++;
+      // 下一页
+      const nextEl = $page(rule.nextSelector).first();
+      const nextHref = nextEl.attr("href");
+      if (!nextHref) break;
+      const base = source.domain ? `https://${source.domain}/` : undefined;
+      try {
+        currentUrl = base ? new URL(nextHref, currentUrl).toString() : nextHref;
+      } catch {
+        break;
+      }
+    }
+    return { images };
+  }
+
+  const items = $(rule.item).toArray();
   for (const el of items) {
     const item = $(el);
     const img = evalSelector(item, rule.image, { $ });

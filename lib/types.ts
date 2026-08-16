@@ -74,6 +74,11 @@ export interface GalleryRule {
   baseUrlJsonPath?: string;
   /** JSON 源：从响应中提取 hash 的 JSONPath */
   hashJsonPath?: string;
+  /**
+   * HTML 源：分页翻页链接选择器（如 e-hentai 的 `a#next`）。
+   * 配置后引擎沿 next 链逐页抓取图片，直到没有下一页
+   */
+  nextSelector?: string;
 }
 
 /** 详情页规则（含章节） */
@@ -87,6 +92,11 @@ export interface DetailRule extends ListRule {
    * 支持 {idCode:} 占位符；配置后章节从该地址抓取而非详情页
    */
   chapterUrl?: string;
+  /**
+   * 单章节模式：把整个漫画作为单个章节（用于"一页一图 + next 链"的站点，
+   * 如 e-hentai）。chapterRule.item 只取第一个匹配项作为章节入口
+   */
+  singleChapter?: boolean;
 }
 
 /** 漫画源（Site） */
@@ -118,9 +128,9 @@ export interface Source {
   galleryRule?: GalleryRule;
   /**
    * 内置处理器：站点数据结构特殊（二进制索引/hash 算法），
-   * 无法用纯 JSON 规则表达时指定。目前支持 "hitomi"
+   * 无法用纯 JSON 规则表达时指定。支持 "hitomi" / "ehentai"
    */
-  handler?: "hitomi";
+  handler?: "hitomi" | "ehentai";
   /** hitomi 专用：列表语言代码（对应 nozomi 文件名，如 all / chinese / english） */
   hitomiLanguage?: string;
   /** 备注 */

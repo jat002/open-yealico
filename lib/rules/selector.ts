@@ -21,6 +21,11 @@ function isCheerioElement(v: unknown): v is El {
 function selectHtml(container: El, selector: string): (AnyNode | Element)[] {
   if (!container) return [];
   if (selector === "this" || selector === "." || selector === "") {
+    // container 可能是 Cheerio 集合（包装单个元素）或原生元素
+    if ((container as Cheerio<AnyNode>).length !== undefined && typeof (container as Cheerio<AnyNode>).length === "number") {
+      const els = (container as Cheerio<AnyNode>).toArray();
+      return els.length > 0 ? els : [container as Element];
+    }
     return [container as Element];
   }
   const els = (container as Cheerio<AnyNode>).find(selector);
