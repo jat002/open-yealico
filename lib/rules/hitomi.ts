@@ -157,8 +157,92 @@ async function fetchGalleryInfo(id: number): Promise<Record<string, unknown>> {
 /** 列表 */
 export async function fetchHitomiList(source: Source, page: number): Promise<ComicItem[]> {
   const ids = await fetchNozomi(source, page);
+  return listFromIds(ids, source);
+}
+
+/**
+ * 搜索：搜索词 → 建议 API 匹配 tag → 该 tag 的 nozomi 索引 → gallery 列表
+ *
+ * hitomi 的搜索基于 tagindex 建议接口（tagindex.hitomi.la/global/{字符}/...json），
+ * 返回匹配的 tag 名称与命名空间（series/artist/character/tag 等）。
+ * 每个 tag 对应一个 nozomi 索引文件：/{ns}/{tag}-{language}.nozomi（与列表同格式）。
+ */
+export async function searchHitomi(source: Source, keyword: string, page: number): Promise<ComicItem[]> {
+  if (!keyword.trim()) return [];
+  const lang = source.hitomiLanguage ?? "all";
+  // 1. 建议 API：按字符拆路径
+  const encoded = keyword
+    .trim()
+    .split("")
+    .map((c) => c.toLowerCase())
+    .map((c) => c.replace(/[ \/\.]/g, (m) => (m === " " ? "_" : m === "/" ? "slash" : "dot")))
+    .join("/");
+  const sugRes = await fetch(`https://tagindex.hitomi.la/global/${encoded}.json`, {
+    headers: { "User-Agent": "Mozilla/5.0", Referer: "https://hitomi.la/" },
+    cache: "no-store",
+  });
+  if (!sugRes.ok) {
+    throw new FetchError(`hitomi 搜索建议获取失败 HTTP ${sugRes.status}`);
+  }
+  const suggestions = (await sugRes.json()) as Array<[string, number, string]>;
+  if (!Array.isArray(suggestions) || suggestions.length === 0) {
+    return [];
+  }
+
+  // 2. 选第一个建议，构造该 tag 的 nozomi 索引 URL
+  // 注意：nozomi 文件里 tag 名保留原始空格（URL 编码 %20），不是下划线！
+  const [tagName, , ns] = suggestions[0];
+  const tagEncoded = encodeURIComponent(tagName);
+  const base = `https://${CDN}/${ns}/${tagEncoded}-${lang}.nozomi`;
+  const perPage = 25;
+  const start = (page - 1) * perPage * 4;
+  const end = start + perPage * 4 - 1;
+  const res = await fetch(base, {
+    headers: {
+      "User-Agent": "Mozilla/5.0",
+      Referer: "https://hitomi.la/",
+      Range: `bytes=${start}-${end}`,
+    },
+    cache: "no-store",
+  });
+  if (!res.ok && res.status !== 206) {
+    // 部分命名空间（language/global 等）无独立 nozomi 索引，
+    // 依次尝试其余建议，找不到则返回空
+    for (const [altName, , altNs] of suggestions.slice(1)) {
+      const altEncoded = encodeURIComponent(altName);
+      const altBase = `https://${CDN}/${altNs}/${altEncoded}-${lang}.nozomi`;
+      const altRes = await fetch(altBase, {
+        headers: {
+          "User-Agent": "Mozilla/5.0",
+          Referer: "https://hitomi.la/",
+          Range: `bytes=${start}-${end}`,
+        },
+        cache: "no-store",
+      });
+      if (altRes.ok || altRes.status === 206) {
+        const buf = Buffer.from(await altRes.arrayBuffer());
+        const ids: number[] = [];
+        for (let i = 0; i + 4 <= buf.length; i += 4) {
+          const id = buf.readInt32BE(i);
+          if (id > 0) ids.push(id);
+        }
+        return listFromIds(ids, source);
+      }
+    }
+    return [];
+  }
+  const buf = Buffer.from(await res.arrayBuffer());
+  const ids: number[] = [];
+  for (let i = 0; i + 4 <= buf.length; i += 4) {
+    const id = buf.readInt32BE(i);
+    if (id > 0) ids.push(id);
+  }
+  return listFromIds(ids, source);
+}
+
+/** 由 gallery id 列表构建 ComicItem（复用列表逻辑） */
+async function listFromIds(ids: number[], source: Source): Promise<ComicItem[]> {
   const items: ComicItem[] = [];
-  // 限制并发（hitomi 对高并发会重置连接）
   const infos = await mapLimit(ids, 3, (id) => fetchGalleryInfo(id));
   for (const r of infos) {
     if (!r) continue;

@@ -10,7 +10,7 @@ import type {
 import { fillUrl } from "./parse";
 import { fetchText } from "./fetcher";
 import { evalSelector } from "./selector";
-import { fetchHitomiList, fetchHitomiDetail, fetchHitomiGallery } from "./hitomi";
+import { fetchHitomiList, searchHitomi, fetchHitomiDetail, fetchHitomiGallery } from "./hitomi";
 
 /**
  * 主引擎：list / search / detail / gallery 四步抓取
@@ -125,7 +125,7 @@ export async function fetchList(
 ): Promise<ComicItem[]> {
   // 内置处理器优先
   if (source.handler === "hitomi") {
-    return fetchHitomiList(source, page);
+    return keyword ? searchHitomi(source, keyword, page) : fetchHitomiList(source, page);
   }
   const template = keyword ? source.searchUrl : source.indexUrl;
   if (!template) return [];
