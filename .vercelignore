@@ -1,0 +1,8 @@
+node_modules
+.next
+out
+build
+gui-test-screenshots
+*.log
+.DS_Store
+.vercel
